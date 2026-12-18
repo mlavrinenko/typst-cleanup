@@ -29,7 +29,11 @@ groups:
   - name: dev-docs
     source:
       - flake.nix
+      - flake.lock
       - Justfile
+      - nix/dev/flake.nix
+      - nix/dev/flake.lock
+      - nix/dev/shell.nix
     dependents:
       - CONTRIBUTING.md
       - AGENTS.md

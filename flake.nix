@@ -1,61 +1,52 @@
 {
+  # Only what packages.default builds from. The dev shell's inputs sit in
+  # nix/dev/flake.nix, so a flake that takes this repo as an input locks these
+  # and nothing else.
   inputs = {
-    flake-utils.url = "github:numtide/flake-utils";
-    qahq.url = "github:mlavrinenko/qahq";
+    flake-parts = {
+      url = "github:hercules-ci/flake-parts";
+      inputs.nixpkgs-lib.follows = "nixpkgs";
+    };
     naersk = {
       url = "github:nix-community/naersk";
       inputs.nixpkgs.follows = "nixpkgs";
+      # naersk's own toolchain option, unused here: the build takes nixpkgs'
+      # rustc and cargo.
+      inputs.fenix.follows = "";
     };
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
   };
 
   outputs =
-    {
-      qahq,
-      flake-utils,
-      naersk,
-      nixpkgs,
-      ...
-    }:
-    flake-utils.lib.eachDefaultSystem (
-      system:
-      let
-        pkgs = (import nixpkgs) {
-          inherit system;
-        };
+    inputs@{ flake-parts, ... }:
+    flake-parts.lib.mkFlake { inherit inputs; } {
+      imports = [ flake-parts.flakeModules.partitions ];
 
-        naersk' = pkgs.callPackage naersk { };
+      systems = [
+        "aarch64-darwin"
+        "aarch64-linux"
+        "x86_64-darwin"
+        "x86_64-linux"
+      ];
 
-      in
-      {
-        # For `nix build` & `nix run`:
-        packages.default = naersk'.buildPackage {
-          src = ./.;
-        };
+      # nix develop loads the dev partition, and with it nix/dev's inputs;
+      # nix build and nix run never do.
+      partitionedAttrs.devShells = "dev";
+      partitions.dev = {
+        extraInputsFlake = ./nix/dev;
+        module = ./nix/dev/shell.nix;
+      };
 
-        # For `nix develop`:
-        devShells.default = pkgs.mkShell {
-          # RUSTC_WRAPPER comes from the host session (e.g. a system-wide build
-          # cache like kache); the dev shell inherits it and it never reaches the
-          # `nix build` sandbox. No wrapper pinned here.
-          nativeBuildInputs = [
-            qahq.packages.${system}.cargo-crap
-            qahq.packages.${system}.ejectest
-            qahq.packages.${system}.linecop
-            qahq.packages.${system}.outdatty
-          ] ++ (with pkgs; [
-            rustc
-            cargo
-            cargo-machete
-            cargo-tarpaulin
-            clippy
-            rustfmt
-            just
-            moreutils
-            nixd
-            rust-analyzer
-          ]);
+      perSystem =
+        { pkgs, ... }:
+        let
+          naersk' = pkgs.callPackage inputs.naersk { };
+        in
+        {
+          # For nix build & nix run:
+          packages.default = naersk'.buildPackage {
+            src = ./.;
+          };
         };
-      }
-    );
+    };
 }
